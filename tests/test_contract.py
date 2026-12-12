@@ -1,7 +1,11 @@
 import os
+from decimal import InvalidOperation
+from unittest.mock import patch
 
+import pytest
 from fastapi.testclient import TestClient
 
+from app import currency_utils
 from app.config import currency_label, database_path
 from app.currency_utils import (
     as_money,
@@ -16,6 +20,8 @@ from app.exceptions import swallow
 from app.main import create_app
 from app.models import expense_payload, group_payload, transfer_payload
 from app.notifications import format_summary
+from app.routes_expenses import _check_expense
+from app.routes_groups import _require_name
 from app.settlement_engine import balances_for, settle
 
 
@@ -102,6 +108,26 @@ def test_missing_group_everywhere_returns_404(tmp_path, monkeypatch):
     assert summary.status_code == 404
 
 
+def test_successful_summary_endpoint(tmp_path, monkeypatch):
+    client, _ = make_client(tmp_path, monkeypatch)
+    created = client.post(
+        "/groups",
+        json={"name": "Dinner", "participants": ["Asha", "Dev"]},
+    )
+    group_id = created.json()["id"]
+    group = client.get(f"/groups/{group_id}")
+    client.post(
+        f"/groups/{group_id}/expenses",
+        json={"payer": "Asha", "amount": "20.00", "description": "Dinner"},
+    )
+
+    response = client.get(f"/groups/{group_id}/summary")
+
+    assert group.status_code == 200
+    assert response.status_code == 200
+    assert "Dev pays Asha" in response.json()["summary"]
+
+
 def test_pay_only_for_self_creates_no_transfer(tmp_path, monkeypatch):
     client, _ = make_client(tmp_path, monkeypatch)
     created = client.post(
@@ -164,12 +190,53 @@ def test_currency_config_and_formatting(tmp_path, monkeypatch):
         else:
             raise AssertionError("invalid amount accepted")
 
+    with patch.object(currency_utils, "Decimal", side_effect=InvalidOperation):
+        with pytest.raises(ValueError):
+            parse_money("12.34")
+
     try:
         to_float(None)
     except ValueError:
         pass
     else:
         raise AssertionError("invalid float accepted")
+
+
+def test_request_validation_helpers_reject_invalid_shapes():
+    with pytest.raises(ValueError):
+        _require_name([])
+    with pytest.raises(ValueError):
+        _require_name({"name": "Dinner", "participants": []})
+    with pytest.raises(ValueError):
+        _require_name({"name": "Dinner", "participants": [1]})
+
+    with pytest.raises(ValueError):
+        _check_expense(None, ["Asha"])
+    with pytest.raises(ValueError):
+        _check_expense(
+            {"payer": "Asha", "amount": "10.00", "description": 123},
+            ["Asha"],
+        )
+    with pytest.raises(ValueError):
+        _check_expense(
+            {
+                "payer": "Asha",
+                "amount": "10.00",
+                "description": "Dinner",
+                "participants": [],
+            },
+            ["Asha"],
+        )
+    with pytest.raises(ValueError):
+        _check_expense(
+            {
+                "payer": "Asha",
+                "amount": "10.00",
+                "description": "Dinner",
+                "participants": ["Unknown"],
+            },
+            ["Asha"],
+        )
 
 
 def test_settlement_helpers_and_summary(monkeypatch):

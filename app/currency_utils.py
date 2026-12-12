@@ -1,7 +1,6 @@
 import re
 from decimal import Decimal, InvalidOperation
 
-
 MONEY_PATTERN = re.compile(r"^[0-9]+\.[0-9]{2}$")
 
 
@@ -11,7 +10,7 @@ def parse_money(value):
     try:
         amount = Decimal(value)
     except InvalidOperation:
-        raise ValueError("amount")
+        raise ValueError("amount") from None
     if amount <= 0:
         raise ValueError("amount")
     return amount

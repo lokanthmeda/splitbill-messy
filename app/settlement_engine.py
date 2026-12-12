@@ -23,7 +23,7 @@ def balances_for(expenses, members):
         ]
 
         balances[expense["payer"]] = balances[expense["payer"]] + amount
-        for person, share in zip(participants, shares):
+        for person, share in zip(participants, shares, strict=True):
             balances[person] = balances[person] - share
     return balances
 

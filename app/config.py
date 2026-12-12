@@ -6,5 +6,4 @@ def database_path():
 
 
 def currency_label():
-    # Copied into notifications.py as well. One of them is usually stale.
     return os.getenv("SPLITBILL_CURRENCY", "Rs")
